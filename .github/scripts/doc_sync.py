@@ -43,7 +43,7 @@ Optional env vars:
   DOCS_REPO     Full repo name for the documentation repo (default: os-migrate/documentation)
   DRY_RUN       Set to "true" to skip PR creation and ledger writes (default: false)
   DOCS_ROOT     Path of the documentation checkout (default: current directory)
-  CLAUDE_MODEL  Model to generate with (default: claude-sonnet-4-6)
+  CLAUDE_MODEL  Model to generate with (default: claude-sonnet-5)
   CLAUDE_EFFORT low|medium|high|xhigh|max (default: high)
   ANTHROPIC_VERTEX_REGION  Vertex region (default: global, which lets Vertex route)
 """
@@ -196,7 +196,7 @@ def _env(name: str, default: str) -> str:
     return (os.getenv(name) or "").strip() or default
 
 
-CLAUDE_MODEL = _env("CLAUDE_MODEL", "claude-sonnet-4-6")
+CLAUDE_MODEL = _env("CLAUDE_MODEL", "claude-sonnet-5")
 # Thinking depth and token spend. This model defaults to "medium"; documentation
 # accuracy is the whole point of this job, so ask for more.
 CLAUDE_EFFORT = _env("CLAUDE_EFFORT", "high")
