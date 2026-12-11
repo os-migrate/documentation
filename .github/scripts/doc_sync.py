@@ -641,36 +641,85 @@ def _make_claude_client():
     return anthropic.AnthropicVertex(project_id=vertex_project, region=VERTEX_REGION)
 
 
-def _ask_json(client, user_message: str, max_tokens: int, schema: dict) -> dict:
-    """Ask the model for an object matching *schema* and return it.
+# Whether structured outputs are usable. None until the first call finds out.
+# On Vertex, the organization policy constraint
+# vertexai.allowedPartnerModelFeatures allows structured_outputs per model, and
+# the models this project is entitled to are not on that list. Rather than
+# require a policy change to run at all, the first request that is refused for
+# that reason turns the feature off for the rest of the run and falls back to
+# asking for JSON in the prompt.
+_STRUCTURED_OUTPUTS = None
 
-    Streamed because a long topic file plus thinking can take a while, and a
-    non-streaming request of this size risks hitting the HTTP timeout.
-    """
-    with client.messages.stream(
-        model=CLAUDE_MODEL,
-        max_tokens=max_tokens,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": user_message}],
-        output_config={
-            "effort": CLAUDE_EFFORT,
-            "format": {"type": "json_schema", "schema": schema},
-        },
-    ) as stream:
-        response = stream.get_final_message()
+_POLICY_MARKERS = ("allowedPartnerModelFeatures", "structured_outputs", "output_config")
 
+
+def _is_unsupported_feature_error(exc) -> bool:
+    return getattr(exc, "status_code", None) == 400 and any(
+        marker in str(exc) for marker in _POLICY_MARKERS
+    )
+
+
+def _extract_json(response, max_tokens: int) -> dict:
     if response.stop_reason == "refusal":
         explanation = getattr(response.stop_details, "explanation", "") or ""
         raise RuntimeError(f"the model declined this request. {explanation}".strip())
     if response.stop_reason == "max_tokens":
         raise RuntimeError(f"the model reached max_tokens ({max_tokens}) before finishing its answer")
 
-    # Thinking is always on with this model, so the answer is not content[0]:
-    # the text blocks come after the thinking blocks.
+    # Thinking is on, so the answer is not content[0]: the text blocks come
+    # after the thinking blocks.
     text = "".join(block.text for block in response.content if block.type == "text").strip()
     if not text:
         raise RuntimeError(f"the model returned no text block (stop_reason: {response.stop_reason})")
-    return json.loads(text)
+
+    # Without structured outputs the model may wrap the object in a fence, and
+    # may put it after a sentence of preamble.
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        start, end = text.find("{"), text.rfind("}")
+        if start == -1 or end <= start:
+            raise
+        return json.loads(text[start:end + 1])
+
+
+def _ask_json(client, user_message: str, max_tokens: int, schema: dict) -> dict:
+    """Ask the model for an object matching *schema* and return it.
+
+    Streamed because a long topic file plus thinking can take a while, and a
+    non-streaming request of this size risks hitting the HTTP timeout.
+    """
+    global _STRUCTURED_OUTPUTS
+
+    def call(structured: bool):
+        output_config = {"effort": CLAUDE_EFFORT}
+        if structured:
+            output_config["format"] = {"type": "json_schema", "schema": schema}
+        with client.messages.stream(
+            model=CLAUDE_MODEL,
+            max_tokens=max_tokens,
+            system=SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": user_message}],
+            output_config=output_config,
+        ) as stream:
+            return stream.get_final_message()
+
+    if _STRUCTURED_OUTPUTS is not False:
+        try:
+            response = call(structured=True)
+            _STRUCTURED_OUTPUTS = True
+            return _extract_json(response, max_tokens)
+        except Exception as exc:
+            if not _is_unsupported_feature_error(exc):
+                raise
+            print("    note: structured outputs are not permitted for "
+                  f"{CLAUDE_MODEL} on this platform, falling back to prompted JSON")
+            _STRUCTURED_OUTPUTS = False
+
+    return _extract_json(call(structured=False), max_tokens)
 
 
 def _pr_context(pr, repo_name: str, sources: str) -> str:
@@ -695,10 +744,10 @@ def analyse_pr(client, pr, repo_name: str, catalog: dict, sources: str) -> dict:
 **Documentation catalog** (the only published files; headings are listed under each topic):
 {catalog_summary(catalog)}
 
-Fill the fields of the response schema:
-- needs_docs: whether this PR needs documentation.
-- skip_reason: why not, when needs_docs is false. Empty string otherwise.
-- target_files: up to {MAX_TARGET_FILES} catalog paths: the topics to extend, the topics a new topic should follow, and related topics to check for existing coverage. Empty list when needs_docs is false."""
+Reply with one JSON object and nothing else: no prose before or after it, no markdown fence. Its fields:
+- needs_docs (boolean): whether this PR needs documentation.
+- skip_reason (string): why not, when needs_docs is false. Empty string otherwise.
+- target_files (array of strings): up to {MAX_TARGET_FILES} catalog paths: the topics to extend, the topics a new topic should follow, and related topics to check for existing coverage. Empty list when needs_docs is false."""
     return _ask_json(client, message, 8_000, ANALYSIS_SCHEMA)
 
 
@@ -737,12 +786,14 @@ Rules:
 - Every [id] you define must be new. Every xref must point to an anchor in the catalog or one you define.
 - Every variable name, default value, file name, package name, port and command you write must appear verbatim in the source material above.
 
-Fill the fields of the response schema:
-- needs_docs: whether this PR needs documentation.
-- skip_reason: why not, when needs_docs is false. Empty string otherwise.
-- changes: the change objects described above. Empty list when needs_docs is false. Set include_after to the empty string on an append change.
-- pr_title: a short documentation PR title, without the source PR reference.
-- pr_body: a markdown body for the documentation PR, saying what was documented and where."""
+Reply with one JSON object and nothing else: no prose before or after it, no markdown fence. Its fields:
+- needs_docs (boolean): whether this PR needs documentation.
+- skip_reason (string): why not, when needs_docs is false. Empty string otherwise.
+- changes (array of objects): the change objects described above. Empty list when needs_docs is false. Each has type, file, include_after and content; set include_after to the empty string on an append change.
+- pr_title (string): a short documentation PR title, without the source PR reference.
+- pr_body (string): a markdown body for the documentation PR, saying what was documented and where.
+
+The content fields are AsciiDoc and will contain newlines, quotes and backslashes: escape them correctly so the object parses as JSON."""
     return _ask_json(client, message, 32_000, CHANGES_SCHEMA)
 
 
