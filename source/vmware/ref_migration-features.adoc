@@ -16,3 +16,8 @@ You can use the following features when migrating:
 * Multiple NICs: Migrate VMs with multiple network interfaces. See xref:proc_vmw-migrating-cli[].
 * Parallel migration on the same conversion host: Run multiple migrations concurrently on a single conversion host. See xref:ref_vmw-execution-time[].
 * AWX (or Ansible Automation Platform) integration: Orchestrate migrations through the AWX or automation controller UI. See xref:proc_vmw-awx-credentials[] and related topics.
+
+[id="ref_vmw-migration-features-guest-inspect"]
+== Migration precheck
+
+An opt-in precheck, built on `virt-inspector`, inspects a VM's guest filesystems before migration and reports risks, a rough migration duration, and settings the operator may want to apply by hand. It is invoked explicitly and is not part of the normal migration path. See xref:proc_vmw-guest-inspect[].
