@@ -24,10 +24,10 @@
         "merge_commit": "622d69e8b91a995943c4825282fa8859c92e37a2",
         "merged_at": "2026-12-07 13:06:46+00:00",
         "title": "new: template helper for creating heat templates ",
-        "decision": "error",
-        "reason": "rejected generated changes: change 0 (new_topic source/os-to-os/proc_migrating-with-heat-wrap.adoc): include_after must be an existing topic of source/os-to-os",
+        "decision": "skipped",
+        "reason": "This PR adds internal module_utils scaffolding (a Stack resource class and a build_heat_template/StackTemplate helper) used to prepare a future Heat template creation path. The create and update methods explicitly raise NotImplementedError, and no new module, role, playbook, or variable is exposed to end users. There is no user-visible feature or behavior change to document yet.",
         "doc_pr": null,
-        "synced_at": "2026-12-07T21:39:07+00:00"
+        "synced_at": "2026-12-11T11:49:18+00:00"
       },
       "828": {
         "merge_commit": "3891845d49dce6170f10cb53a5b158906f20a3a7",
@@ -42,10 +42,10 @@
         "merge_commit": "716b131313e0c516545fea8f6cb6a034381c3d28",
         "merged_at": "2026-12-10 17:34:01+00:00",
         "title": "Export delete on termination as ansible variables",
-        "decision": "error",
-        "reason": "403 [{\"error\":{\"code\":403,\"message\":\"Permission 'aiplatform.endpoints.predict' denied on resource '//aiplatform.googleapis.com/projects/itpc-gcp-core-pe-eng-claude/locations/global/publishers/anthropic/models/claude-sonnet-5' (or it may not exist). Remediate access with this Troubleshooter URL or share it with your administrator - https://console.cloud.google.com/iam-admin/troubleshooter/summary;errorId=CiQwMWEyNjRiMy03ZjMzLTdjZTctOWQ1MC0yOTMyNmZjNGM0MzISYXByb2plY3RzL2l0cGMtZ2NwLWNvcmUtcGUtZW5nLWNsYXVkZS9sb2NhdGlvbnMvZ2xvYmFsL3B1Ymxpc2hlcnMvYW50aHJvcGljL21vZGVscy9jbGF1ZGUtc29ubmV0LTU%3D .\",\"status\":\"PERMISSION_DENIED\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"IAM_PERMISSION_DENIED\",\"domain\":\"aiplatform.googleapis.com\",\"metadata\":{\"error_info_id\":\"CiQwMWEyNjRiMy03ZjMzLTdjZTctOWQ1MC0yOTMyNmZjNGM0MzISYXByb2plY3RzL2l0cGMtZ2NwLWNvcmUtcGUtZW5nLWNsYXVkZS9sb2NhdGlvbnMvZ2xvYmFsL3B1Ymxpc2hlcnMvYW50aHJvcGljL21vZGVscy9jbGF1ZGUtc29ubmV0LTU=\",\"troubleshooter_url\":\"https://console.cloud.google.com/iam-admin/troubleshooter/summary;errorId=CiQwMWEyNjRiMy03ZjMzLTdjZTctOWQ1MC0yOTMyNmZjNGM0MzISYXByb2plY3RzL2l0cGMtZ2NwLWNvcmUtcGUtZW5nLWNsYXVkZS9sb2NhdGlvbnMvZ2xvYmFsL3B1Ymxpc2hlcnMvYW50aHJvcGljL21vZGVscy9jbGF1ZGUtc29ubmV0LTU%3D\",\"permission\":\"aiplatform.endpoints.predict\",\"resource\":\"projects/itpc-gcp-core-pe-eng-claude/locations/global/publishers/anthropic/models/claude-sonnet-5\"}}]}}] (path: /v1/projects/itpc-gcp-core-pe-eng-claude/locations/global/publishers/anthropic/models/claude-sonnet-5:streamRawPredict)",
-        "doc_pr": null,
-        "synced_at": "2026-12-11T10:43:34+00:00"
+        "decision": "documented",
+        "reason": "https://github.com/os-migrate/documentation/pull/71",
+        "doc_pr": 71,
+        "synced_at": "2026-12-11T11:49:12+00:00"
       }
     },
     "vmware-migration-kit": {
@@ -57,6 +57,15 @@
         "reason": "https://github.com/os-migrate/documentation/pull/63, corrected by hand against the merge commit",
         "doc_pr": 63,
         "synced_at": "2026-11-30T00:00:00+00:00"
+      },
+      "291": {
+        "merge_commit": "d38cbe698adba390e406a22d5f9f0fba3b94fbb7",
+        "merged_at": "2026-12-11 10:55:22+00:00",
+        "title": "Add guest_inspect: opt-in migration precheck built on virt-inspector",
+        "decision": "error",
+        "reason": "rejected generated changes: change 0 (new_topic source/vmware/ref_guest-inspect-precheck.adoc): include_after must be an existing topic of source/vmware",
+        "doc_pr": null,
+        "synced_at": "2026-12-11T11:48:40+00:00"
       }
     }
   }
