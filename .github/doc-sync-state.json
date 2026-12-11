@@ -62,10 +62,10 @@
         "merge_commit": "d38cbe698adba390e406a22d5f9f0fba3b94fbb7",
         "merged_at": "2026-12-11 10:55:22+00:00",
         "title": "Add guest_inspect: opt-in migration precheck built on virt-inspector",
-        "decision": "error",
-        "reason": "rejected generated changes: change 0 (new_topic source/vmware/ref_guest-inspect-precheck.adoc): include_after must be an existing topic of source/vmware",
-        "doc_pr": null,
-        "synced_at": "2026-12-11T11:48:40+00:00"
+        "decision": "documented",
+        "reason": "https://github.com/os-migrate/documentation/pull/73",
+        "doc_pr": 73,
+        "synced_at": "2026-12-11T12:09:33+00:00"
       }
     }
   }
