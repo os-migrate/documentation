@@ -1,0 +1,188 @@
+:_mod-docs-content-type: PROCEDURE
+[id="proc_vmw-guest-inspect"]
+= Running a migration precheck with guest_inspect
+
+[role="_abstract"]
+The `guest_inspect` role runs `virt-inspector` against the NBD export of a VM's disks and turns the result into an advisory report: the risks found on the guest, a rough migration duration, and the settings the operator may want to apply by hand. The precheck is opt-in and is deliberately kept off the migration path, because an inspection pass buys the migration itself nothing. You run it, read the report, and then migrate.
+
+[id="proc_vmw-guest-inspect-how-it-works"]
+== How the precheck works
+
+The `os_migrate.vmware_migration_kit.guest_inspect` module holds one vCenter session, takes a VMware snapshot of the VM (VDDK cannot read the disks of a powered-on VM without one), exports every disk with nbdkit, runs `virt-inspector` across them, and tears everything down again, always removing the snapshot. It returns the raw `virt-inspector` XML together with vSphere facts such as firmware, disk count and used and provisioned bytes.
+
+The `os_migrate.vmware_migration_kit.virt_inspector_report` filter plugin turns that XML into a report with three parts:
+
+* `findings`: the risks on the guest, with a severity, a stable code, what was observed, and what to do about it.
+* `estimate`: a rough duration range for the migration, with the assumptions behind it.
+* `derived`: the settings the migration already applies for you (derived from the vSphere `config.firmware` property, which is authoritative) versus settings suggested for the operator to apply by hand.
+
+Firmware is always taken from vSphere, never from the guest. The guest's own firmware evidence (for example an EFI system partition) is reported only to flag a disagreement between the two, which is worth a manual look.
+
+The duration estimate is driven by bytes actually in use inside the guest filesystems when that figure is available, rather than by the provisioned disk size, since the copy only moves non-zero data.
+
+[id="proc_vmw-guest-inspect-prerequisites"]
+== Prerequisites
+
+* `virt-inspector` (from the `guestfs-tools` package) must be available on the conversion host. The role checks for it and fails with a clear message if it is missing.
+* The conversion host should have `/dev/kvm` available. Without it, the libguestfs appliance falls back to TCG emulation and inspection takes considerably longer.
+* A `vms_list` defined the same way as for the other migration playbooks.
+
+[id="proc_vmw-guest-inspect-procedure"]
+== Running the precheck
+
+.Procedure
+
+. Run the `guest_inspect` playbook against your inventory:
++
+[source,bash]
+----
+ansible-playbook -i inventory.yml \
+  os_migrate.vmware_migration_kit.guest_inspect \
+  -e @secrets.yml -e @vars.yaml
+----
++
+The playbook loops the `guest_inspect` role over `vms_list`, using `vm_name` as the loop variable, with `guest_inspect_fail_on_blocker` set to `false` for the loop itself. After the loop, it includes the role's `wave_summary` tasks to print a single summary table for the whole run and to decide whether the wave as a whole should fail.
+
+. Read the per-VM summary printed to job stdout, and the wave table printed at the end of the run.
+
+. If you are running this as a standalone job in AAP or AWX, add an approval node after the job so the report can be reviewed before migration proceeds.
+
+You can also include the role directly in your own play instead of using the playbook:
+
+[source,yaml]
+----
+- name: Inspect each VM in vms_list
+  ansible.builtin.include_role:
+    name: os_migrate.vmware_migration_kit.guest_inspect
+  loop: "{{ vms_list }}"
+  loop_control:
+    loop_var: vm_name
+----
+
+[id="proc_vmw-guest-inspect-finding-the-vm"]
+== Finding the VM in the inventory
+
+The role does not need to be told where the VM lives in the vCenter inventory. If `export_metadata` has already run for the VM, the role reads the inventory folder from the `hw_folder` field of that VM's `guest_info.json`. Otherwise, the module searches the whole inventory by name, at any folder depth in any datacenter. If more than one VM shares the name, the module reports this rather than guessing; set `guest_inspect_vddk_path` to disambiguate.
+
+[id="proc_vmw-guest-inspect-outputs"]
+== Precheck outputs
+
+[cols="1,2,1"]
+|===
+|Where |Contents |Survives AAP?
+
+|Job stdout
+|Per-VM summary, then the wave table
+|yes
+
+|`set_stats` (Artifacts tab)
+|`guest_inspect_<vm>` per VM, `guest_inspect_wave` for the run
+|yes
+
+|`<data_dir>/<vm>/virt-inspector.xml`
+|Raw `virt-inspector` output
+|no
+
+|`<data_dir>/<vm>/guest_inspect.json`
+|The full report, including parsed guest detail
+|no
+|===
+
+The `<data_dir>` above is `guest_inspect_output_dir`, which defaults to `{{ os_migrate_vmw_data_dir | default('/opt/os-migrate') }}/{{ vm_name }}`.
+
+In AAP or AWX, the play runs inside an ephemeral execution environment container, so files written with `delegate_to: localhost` are destroyed with that container unless `os_migrate_vmw_data_dir` is backed by something persistent, for example a host path exposed through *Settings -> Job Settings -> Paths to expose to isolated jobs* (`AWX_ISOLATION_SHOW_PATHS`), or a `volumeMount` added to your container group's pod spec. Otherwise, rely on job stdout and the Artifacts tab, which both survive.
+
+The report is published through `ansible.builtin.set_stats` so it reaches the AAP or AWX job artifacts panel and is available to downstream workflow nodes. By default the parsed guest detail (every package, filesystem and mountpoint) is left out of what `set_stats` publishes, because on a guest with many installed packages it can add tens of kilobytes of JSON per VM. Set `guest_inspect_set_stats_include_guests: true` to include it. The full report, including guest detail, is always written to `guest_inspect.json` regardless.
+
+[id="proc_vmw-guest-inspect-findings"]
+== Findings
+
+[cols="1,1,2"]
+|===
+|Code |Severity |Meaning
+
+|`NO_OS_DETECTED`
+|blocker
+|No OS on the exported disks
+
+|`DISK_COUNT_MISMATCH`
+|blocker
+|Fewer disks inspected than vCenter reports
+
+|`FS_UNSUPPORTED_ON_CONVERSION_HOST`
+|blocker
+|BTRFS on a non-Fedora conversion host
+
+|`OLD_KERNEL_NO_VIRTIO`
+|blocker
+|Guest predates in-box virtio support; will drop to a dracut shell
+
+|`FIRMWARE_DISAGREEMENT`
+|warning
+|vSphere and the guest disk disagree on firmware
+
+|`NO_CLOUD_INIT`
+|warning
+|No key, hostname or network injection
+
+|`VMWARE_TOOLS_PRESENT`
+|warning
+|open-vm-tools should be removed after cutover
+
+|`WINDOWS_NEEDS_VIRTIO`
+|warning
+|virtio-win must be injected before first boot
+
+|`UNSUPPORTED_OS`, `UNSUPPORTED_OS_VERSION`
+|warning
+|Outside the tested support matrix
+
+|`MULTIPLE_OS_DETECTED`
+|warning
+|Only the first OS drives the report
+
+|`INSTALLER_MEDIA`
+|warning
+|Disk looks like installer media
+
+|`SUGGESTED_VOLUME_PROPERTIES`
+|info
+|Properties the operator may want to set by hand
+
+|`UEFI_FIRMWARE` / `BIOS_FIRMWARE`
+|info
+|What the volume will be tagged with, and why
+
+|`DISK_COUNT_UNKNOWN`
+|info
+|LVM or multipath; disk count cannot be derived
+
+|`NO_QEMU_GA`
+|info
+|No graceful shutdown or filesystem freeze
+
+|`PACKAGE_RULES_SKIPPED`
+|info
+|Ran with `--no-applications`; package rules did not run
+|===
+
+[id="proc_vmw-guest-inspect-gating"]
+== Gating a wave on blocking risks
+
+By default, `guest_inspect_fail_on_blocker` is `false`: the role's job is to show risks, not to decide for you. To use the precheck as a gate, for example in an AAP workflow, set `guest_inspect_fail_on_blocker: true` as an extra variable on the playbook. With the playbook, the wave is never aborted inside the per-VM loop; instead, the `wave_summary` tasks fail once at the end of the run and list every VM with blocking findings, so the state of every VM in the wave is visible rather than hidden by an abort on the first bad one.
+
+[id="proc_vmw-guest-inspect-variables"]
+== Variables
+
+`guest_inspect_vddk_path`:: Inventory folder the VM lives in. Left empty by default; the role fills it from `export_metadata`'s `guest_info.json` when available, otherwise the module searches the inventory by name.
+`guest_inspect_libdir`:: VMware VDDK library directory. Defaults to `libdir`, or `/usr/lib/vmware-vix-disklib` if that is unset.
+`guest_inspect_transport`:: Transport used for the duration estimate. Defaults to `transport`, or `vddk` if that is unset.
+`guest_inspect_no_applications`:: Skip the guest package list for speed, at the cost of the cloud-init, qemu-guest-agent and VMware tools rules. Defaults to `false`.
+`guest_inspect_fail_on_blocker`:: Fail the play when a blocking finding is raised. Defaults to `false`.
+`guest_inspect_timeout`:: Seconds allowed for the inspection. Defaults to `1800`.
+`guest_inspect_conversion_host_distro`:: Distro ID of the conversion host, used by the BTRFS rule. Defaults to the gathered facts of the host running `virt-inspector`.
+`guest_inspect_support_matrix`:: Overrides or extends the built-in distro support matrix. Defaults to `{}`.
+`guest_inspect_throughput_mib_s`:: Per-transport throughput overrides in MiB/s. Defaults to `{}`.
+`guest_inspect_set_stats`:: Publish the report with `set_stats` so it appears in the AAP or AWX job artifacts panel. Defaults to `true`.
+`guest_inspect_set_stats_include_guests`:: Include the parsed guest detail (every package, filesystem and mountpoint) in what `set_stats` publishes. Defaults to `false`.
+`guest_inspect_output_dir`:: Directory on the controller where the XML and JSON artifacts are written. Defaults to `{{ os_migrate_vmw_data_dir | default('/opt/os-migrate') }}/{{ vm_name }}`.
