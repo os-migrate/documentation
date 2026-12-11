@@ -365,6 +365,30 @@ class InvalidChange(Exception):
     pass
 
 
+def _resolve_topic(value, guide: str, catalog: dict) -> str:
+    """Return the catalog path *value* refers to, or "" if it refers to none.
+
+    The model is asked for a full catalog path but sometimes gives the bare
+    file name, which is unambiguous inside a guide. Accept that rather than
+    throwing the whole generation away over a path prefix.
+    """
+    candidate = (value or "").strip().lstrip("./")
+    if not candidate:
+        return ""
+    if candidate in catalog:
+        return candidate
+    qualified = f"{guide}/{PurePosixPath(candidate).name}"
+    return qualified if qualified in catalog else candidate
+
+
+def _example_topic(guide: str, catalog: dict) -> str:
+    """A real topic file name from *guide*, to show in an error message."""
+    for rel, info in catalog.items():
+        if info.get("editable") and str(PurePosixPath(rel).parent) == guide:
+            return PurePosixPath(rel).name
+    return "con_example.adoc"
+
+
 def _check_style(content: str, where: str, warnings: list):
     if "—" in content:
         warnings.append(f"{where}: contains em dashes")
@@ -403,9 +427,18 @@ def plan_changes(changes: list, catalog: dict) -> tuple:
             raise InvalidChange(f"{where}: empty content")
 
         if ctype == "append":
+            # A bare file name is accepted when it matches exactly one topic.
+            if rel not in catalog:
+                matches = [r for r, i in catalog.items()
+                           if i.get("editable") and PurePosixPath(r).name == PurePosixPath(rel).name]
+                if len(matches) == 1:
+                    rel = matches[0]
+                    where = f"change {idx} ({ctype} {rel})"
             info = catalog.get(rel)
             if not info or not info["editable"]:
-                raise InvalidChange(f"{where}: target is not a published topic file of the documentation catalog")
+                raise InvalidChange(
+                    f"{where}: target is not a published topic file of the documentation catalog. "
+                    f"Got {change.get('file')!r}")
             if ":_mod-docs-content-type:" in content or re.search(r"^=\s", content, re.MULTILINE):
                 raise InvalidChange(f"{where}: appended content must not contain a topic header or a level 0 title")
             if not re.match(r'^\[id="[^"]+"\]\s*\n={2,4}\s', content):
@@ -431,10 +464,13 @@ def plan_changes(changes: list, catalog: dict) -> tuple:
             if not first_id.startswith(anchor_prefix):
                 warnings.append(f"{where}: anchor {first_id!r} does not follow the {anchor_prefix}<name> convention")
 
-            after = (change.get("include_after") or "").strip().lstrip("./")
-            after_info = catalog.get(after)
+            after = _resolve_topic(change.get("include_after"), guide, catalog)
+            after_info = catalog.get(after or "")
             if not after_info or not after_info["editable"] or str(PurePosixPath(after).parent) != guide:
-                raise InvalidChange(f"{where}: include_after must be an existing topic of {guide}")
+                raise InvalidChange(
+                    f"{where}: include_after must be the catalog path of an existing topic of "
+                    f"{guide}, for example {guide}/{_example_topic(guide, catalog)}. "
+                    f"Got {change.get('include_after')!r}")
             assembly = after_info["parent"]
             if not assembly or str(PurePosixPath(assembly).parent) != guide:
                 raise InvalidChange(f"{where}: {after} is not included directly by an assembly of {guide}")
@@ -751,8 +787,13 @@ Reply with one JSON object and nothing else: no prose before or after it, no mar
     return _ask_json(client, message, 8_000, ANALYSIS_SCHEMA)
 
 
-def generate_changes(client, pr, repo_name: str, catalog: dict, target_files: list, sources: str) -> dict:
-    """Second pass: write the changes with the full text of the target files."""
+def generate_changes(client, pr, repo_name: str, catalog: dict, target_files: list, sources: str,
+                     rejection: str = "", previous: dict = None) -> dict:
+    """Second pass: write the changes with the full text of the target files.
+
+    When *rejection* is given, this is a second attempt: the previous answer
+    and the validator's complaint are added so the model can correct it.
+    """
     targets = [t for t in target_files if t in catalog][:MAX_TARGET_FILES]
     if not targets:
         raise InvalidChange(f"no valid catalog file among proposed targets {target_files}")
@@ -781,7 +822,7 @@ Rules:
 - Use one or more changes. Each change is one of:
   * {{"type": "append", "file": "<editable topic from the catalog>", "content": "<AsciiDoc starting with [id=\\"...\\"] then a == heading>"}}
     The content is appended at the end of the topic. Use this to extend an existing topic, for example a new variable in a reference topic.
-  * {{"type": "new_topic", "file": "source/<vmware|os-to-os|shared>/<con|proc|ref>_<kebab-name>.adoc", "include_after": "<existing topic of the same directory>", "content": "<complete topic file starting with :_mod-docs-content-type:>"}}
+  * {{"type": "new_topic", "file": "source/<vmware|os-to-os|shared>/<con|proc|ref>_<kebab-name>.adoc", "include_after": "<full catalog path of an existing topic of the same directory, copied verbatim from the catalog, such as source/vmware/ref_migration-features.adoc, never a bare file name>", "content": "<complete topic file starting with :_mod-docs-content-type:>"}}
     The script adds the include directive to the assembly, right after the include of include_after.
 - Every [id] you define must be new. Every xref must point to an anchor in the catalog or one you define.
 - Every variable name, default value, file name, package name, port and command you write must appear verbatim in the source material above.
@@ -794,6 +835,19 @@ Reply with one JSON object and nothing else: no prose before or after it, no mar
 - pr_body (string): a markdown body for the documentation PR, saying what was documented and where.
 
 The content fields are AsciiDoc and will contain newlines, quotes and backslashes: escape them correctly so the object parses as JSON."""
+
+    if rejection:
+        message += f"""
+
+An earlier answer to this exact request was rejected by the validator:
+
+    {rejection}
+
+That answer was:
+{json.dumps((previous or {}).get("changes") or [], indent=2)[:6000]}
+
+Correct it and reply with the whole object again. Both "file" and "include_after" must be full catalog paths copied from the catalog above, such as "source/vmware/ref_migration-features.adoc", never a bare file name. If the change cannot be made within these rules, return needs_docs false with the reason."""
+
     return _ask_json(client, message, 32_000, CHANGES_SCHEMA)
 
 
@@ -1074,7 +1128,24 @@ def main():
                     print(f"    -> skipped by Claude: {reason}")
                     record("skipped", reason)
                     continue
-                files, warnings = plan_changes(data.get("changes") or [], catalog)
+                try:
+                    files, warnings = plan_changes(data.get("changes") or [], catalog)
+                except InvalidChange as rejected:
+                    # The validator is strict and its rules are mechanical, so
+                    # a rejection is usually a format slip the model can fix if
+                    # it is told what was wrong. One attempt, then give up.
+                    print(f"    -> rejected: {rejected}")
+                    print("    -> asking for a correction")
+                    data = generate_changes(claude_client, pr, repo_name, catalog,
+                                            analysis.get("target_files") or [], sources,
+                                            rejection=str(rejected), previous=data)
+                    if not data.get("needs_docs"):
+                        reason = data.get("skip_reason", "no documentation needed")
+                        print(f"    -> skipped by Claude on retry: {reason}")
+                        record("skipped", reason)
+                        continue
+                    files, warnings = plan_changes(data.get("changes") or [], catalog)
+                    warnings = list(warnings) + ["the first generation was rejected and regenerated"]
             except (InvalidChange, json.JSONDecodeError) as exc:
                 print(f"    -> rejected: {exc}")
                 record("error", f"rejected generated changes: {exc}")
