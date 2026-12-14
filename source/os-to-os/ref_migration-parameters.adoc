@@ -81,3 +81,24 @@ Allowed address pairs can only be set when the port is created by Neutron, so a 
 A pair may pin an IP address to a specific MAC address. OS Migrate exports the MAC address as-is, which is correct as long as the MAC addresses it refers to are themselves preserved — which `port_creation_mode: neutron` does for the ports of the migrated server. If a pair refers to a MAC address that will not exist in the destination cloud, delete the `mac_address` key from that pair in the export file; Neutron then matches the pair on any MAC address.
 
 Note that OS Migrate does not reserve the addresses used in allowed address pairs. If a VIP address is not held by a port in the source cloud, nothing stops Neutron from allocating it to another server in the destination cloud. Create a port holding the address in the destination subnet if you need the address reserved.
+
+[id="ref_osts-boot-volume-delete-on-termination"]
+== Boot volume cleanup on termination
+
+`boot_volume_delete_on_termination`::
+Controls whether the boot volume of the destination server is deleted together with the server. This only applies when the boot disk is copied, that is with `data_copy: true`.
++
+* `true` (default): Deleting the destination server also deletes the boot volume which the migration copied into the destination cloud. This matches how Nova normally treats a boot volume it created itself.
+* `false`: The boot volume outlives the destination server. Use this when you want a failed or re-run migration to leave the copied data behind, so that the server can be recreated from the same volume without copying it again.
+
+Data volumes are never deleted on termination, and a pre-existing boot volume attached through `boot_volume` (with `data_copy: false`) is always preserved.
+
+The setting is applied when the destination server is created. To change it on a server which has already been migrated, use the destination cloud directly:
+
+[source,bash]
+----
+openstack --os-compute-api-version 2.85 server volume set \
+    --preserve-on-termination <server> <volume>
+----
+
+This requires a destination cloud of Ussuri or newer, which is where Nova gained the ability to update the attachment.
