@@ -21,6 +21,8 @@ include::con_vm-seeding.adoc[leveloffset=+1]
 
 include::proc_enabling-cbt.adoc[leveloffset=+1]
 
+include::proc_running-a-migration-precheck.adoc[leveloffset=+1]
+
 == Setting up the environment
 
 include::proc_setting-up-migration-requirements.adoc[leveloffset=+1]
