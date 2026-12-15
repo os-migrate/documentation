@@ -66,6 +66,15 @@
         "reason": "https://github.com/os-migrate/documentation/pull/73",
         "doc_pr": 73,
         "synced_at": "2026-12-11T12:09:33+00:00"
+      },
+      "292": {
+        "merge_commit": "34fd7bb6dbdf75171ebb5bc33023835ef722be77",
+        "merged_at": "2026-12-14 11:17:18+00:00",
+        "title": "Bump release to v2.4.0",
+        "decision": "skipped",
+        "reason": "release bump",
+        "doc_pr": null,
+        "synced_at": "2026-12-15T04:49:49+00:00"
       }
     }
   }
