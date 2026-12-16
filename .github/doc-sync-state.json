@@ -46,6 +46,15 @@
         "reason": "https://github.com/os-migrate/documentation/pull/71",
         "doc_pr": 71,
         "synced_at": "2026-12-11T11:49:12+00:00"
+      },
+      "830": {
+        "merge_commit": "7bc6f223d9316739df827b6dce1f4c4e1de8ac09",
+        "merged_at": "2026-12-15 16:51:38+00:00",
+        "title": "Bump major release to 1.2.0",
+        "decision": "skipped",
+        "reason": "release bump",
+        "doc_pr": null,
+        "synced_at": "2026-12-16T03:36:49+00:00"
       }
     },
     "vmware-migration-kit": {
