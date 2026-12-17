@@ -55,6 +55,15 @@
         "reason": "release bump",
         "doc_pr": null,
         "synced_at": "2026-12-16T03:36:49+00:00"
+      },
+      "831": {
+        "merge_commit": "a1d6e913b51e0ddee4348b5666ab359d3858cc7f",
+        "merged_at": "2026-12-17 12:52:50+00:00",
+        "title": "fix: _create_sdk_res function signature alignment and expand test_stack.py tests",
+        "decision": "skipped",
+        "reason": "Internal bug fix to a private helper function's signature and internal mutation behavior, plus added unit tests. No user-visible change to variables, modules, playbooks, or behavior documented in the guides.",
+        "doc_pr": null,
+        "synced_at": "2026-12-17T14:58:57+00:00"
       }
     },
     "vmware-migration-kit": {
