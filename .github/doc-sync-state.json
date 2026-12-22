@@ -93,6 +93,15 @@
         "reason": "release bump",
         "doc_pr": null,
         "synced_at": "2026-12-15T04:49:49+00:00"
+      },
+      "293": {
+        "merge_commit": "51feb2d731914e8d2a5be466dfff4f3d3971feb9",
+        "merged_at": "2026-12-22 09:58:53+00:00",
+        "title": "Fix panic when the VMDK path has no datastore prefix",
+        "decision": "skipped",
+        "reason": "Bug fix that prevents a panic and returns a clear error instead; no new user-facing variable, option, or behavior change to document beyond internal error handling in the local disk migration code path.",
+        "doc_pr": null,
+        "synced_at": "2026-12-22T15:42:51+00:00"
       }
     }
   }
