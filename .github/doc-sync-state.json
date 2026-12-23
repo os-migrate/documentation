@@ -64,6 +64,15 @@
         "reason": "Internal bug fix to a private helper function's signature and internal mutation behavior, plus added unit tests. No user-visible change to variables, modules, playbooks, or behavior documented in the guides.",
         "doc_pr": null,
         "synced_at": "2026-12-17T14:58:57+00:00"
+      },
+      "834": {
+        "merge_commit": "7d5088aa8b8fc54ce7121e41418715be6f4111cc",
+        "merged_at": "2026-12-23 12:00:43+00:00",
+        "title": "Apply security groups at the port level in neutron mode",
+        "decision": "documented",
+        "reason": "https://github.com/os-migrate/documentation/pull/74",
+        "doc_pr": 74,
+        "synced_at": "2026-12-23T15:39:41+00:00"
       }
     },
     "vmware-migration-kit": {
