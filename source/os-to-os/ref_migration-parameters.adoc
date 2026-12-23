@@ -102,3 +102,15 @@ openstack --os-compute-api-version 2.85 server volume set \
 ----
 
 This requires a destination cloud of Ussuri or newer, which is where Nova gained the ability to update the attachment.
+
+[id="ref_osts-security-groups-port-security"]
+== Security groups and port security
+
+Where the security groups of a destination server are applied depends on `port_creation_mode`:
+
+* `nova` (default): the security groups from the workload's `security_group_refs` are passed to Nova, which applies that one list to every port of the server.
+* `neutron`: each port is created with the security groups recorded in its own `security_group_refs`, and with the `is_port_security_enabled` setting it had in the source cloud. No server-level list is sent to Nova at all.
+
+The per-port behavior matters for servers that mix networks with and without port security. Nova applies its single security group list to every port, and refuses the whole boot request when any of the server's networks has `port_security_enabled: false`, failing with "Network requires port_security_enabled and subnet associated in order to apply security groups". A server with, for example, two ports on port-security-enabled networks and a third on a network where it is disabled cannot be migrated in `nova` mode; use `port_creation_mode: neutron`, which puts the security groups on the two ports that accept them and creates the third with none. Attempting this in `nova` mode fails early with a message pointing at `port_creation_mode`, rather than failing later in Nova.
+
+A port exported with an empty `security_group_refs` list is recreated with no security groups. This is deliberate: Neutron assigns the project's `default` group to any port created without an explicit list, which would silently add a group the source port did not have.
